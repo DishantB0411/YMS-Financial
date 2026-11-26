@@ -6,6 +6,7 @@ Interface:
 """
 import argparse
 import csv
+import glob
 import json
 import math
 import os
@@ -13,7 +14,7 @@ import numpy as np
 import pandas as pd
 import lightgbm as lgb
 
-from features import build_features
+from features import build_causal_features, forward_filter_hmm
 
 
 def impute_and_scale(X: np.ndarray, medians: list[float], means: list[float], scales: list[float]) -> np.ndarray:
@@ -47,17 +48,6 @@ def predict_linear(X: np.ndarray, spec: dict) -> np.ndarray:
     return sigmoid(raw)
 
 
-def predict_mlp(X: np.ndarray, spec: dict) -> np.ndarray:
-    """Run serialized 1+ layer ReLU MLPClassifier."""
-    h = impute_and_scale(X, spec["medians"], spec["means"], spec["scales"])
-    coefs = spec["coefs"]
-    intercepts = spec["intercepts"]
-    for i in range(len(coefs) - 1):
-        h = np.maximum(0.0, h @ np.asarray(coefs[i], dtype=float) + np.asarray(intercepts[i], dtype=float))
-    logits = (h @ np.asarray(coefs[-1], dtype=float) + np.asarray(intercepts[-1], dtype=float)).ravel()
-    return sigmoid(logits)
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--date", required=True)
@@ -70,41 +60,76 @@ def main() -> None:
     with open(os.path.join(here, "model_params.json")) as f:
         params = json.load(f)
 
-    info_path = os.path.join(a.historical_info, f"{a.date}_n50.info.csv")
-    info_df = pd.read_csv(info_path, dtype={"date": str, "vix_asof": str})
+    target_date = str(a.date)
+    # Load strictly causal info files (date <= target_date) for I2 imputation & HMM forward filter
+    hist_files = sorted(glob.glob(os.path.join(a.historical_info, "*_n50.info.csv")))
+    hist_files = [p for p in hist_files if os.path.basename(p)[:8] <= target_date]
+    if not hist_files:
+        hist_files = [os.path.join(a.historical_info, f"{target_date}_n50.info.csv")]
 
-    user_df = None
+    rows = []
+    cols_header = None
+    for p in hist_files:
+        with open(p, newline="") as fh:
+            r = csv.reader(fh)
+            hdr = next(r)
+            if cols_header is None:
+                cols_header = hdr
+            rows.extend(r)
+    info_hist_df = pd.DataFrame(rows, columns=cols_header)
+    target_names = info_hist_df.loc[info_hist_df["date"] == target_date, "name"].tolist()
+
+    user_hist_df = None
     if a.user_historical_info and os.path.exists(a.user_historical_info):
         udf = pd.read_csv(a.user_historical_info, dtype={"date": str})
-        user_df = udf[udf["date"] == str(a.date)].copy()
+        user_hist_df = udf[udf["date"] <= target_date].copy()
 
-    feat_df = build_features(info_df, user_df)
+    feat_hist_df = build_causal_features(info_hist_df, user_hist_df)
 
-    all_cols = params["all_cols"]
-    ext_cols = params["ext_cols"]
-    X_all = feat_df[all_cols].to_numpy(dtype=float)
-    X_ext = feat_df[ext_cols].to_numpy(dtype=float)
+    # Run strictly causal 2-state HMM forward filter up to target_date
+    hmm_cols = params["hmm_cols"]
+    daily_hmm = feat_hist_df.groupby("date")[hmm_cols].first().sort_index()
+    p_high_seq = forward_filter_hmm(params["hmm"], daily_hmm.values.astype(float))
+    p_regime_high_vol = float(p_high_seq[-1]) if len(p_high_seq) > 0 else 0.5
+
+    # Slice target_date rows in original stock order
+    day_df = feat_hist_df[feat_hist_df["date"] == target_date].set_index("name").reindex(target_names).reset_index()
+
+    a_cols = params["a_cols"]
+    b_cols = params["b_cols"]
+    X_a = day_df[a_cols].to_numpy(dtype=float)
+    X_b = day_df[b_cols].to_numpy(dtype=float)
 
     m = params["models"]
     wb = params["weights_b"]
-    p_b = wb["ridge"] * predict_linear(X_ext, m["b_ridge"]) + wb["logreg"] * predict_linear(X_ext, m["b_logreg"])
+    booster_b = lgb.Booster(model_file=os.path.join(here, m["b_lgb"]["model_file"]))
+    mu_lgb_b = booster_b.predict(X_b)
+    p_lgb_b = norm_sf_vec((math.log(2.0) - mu_lgb_b) / float(m["b_lgb"]["sig"]))
+    p_b = (
+        wb["ridge"] * predict_linear(X_b, m["b_ridge"])
+        + wb["logreg"] * predict_linear(X_b, m["b_logreg"])
+        + wb["lgb_reg"] * p_lgb_b
+    )
 
-    has_vix = feat_df["vix"].notna().to_numpy()
-    if has_vix.any():
+    is_unmasked = (day_df["is_missing_vix"] == 0).to_numpy()
+    if is_unmasked.any():
         wa = params["weights_a"]
-        booster = lgb.Booster(model_file=os.path.join(here, m["a_lgb"]["model_file"]))
-        mu_lgb = booster.predict(X_all)
-        p_lgb = norm_sf_vec((math.log(2.0) - mu_lgb) / float(m["a_lgb"]["sig"]))
+        booster_a = lgb.Booster(model_file=os.path.join(here, m["a_lgb"]["model_file"]))
+        mu_lgb_a = booster_a.predict(X_a)
+        p_lgb_a = norm_sf_vec((math.log(2.0) - mu_lgb_a) / float(m["a_lgb"]["sig"]))
         p_a = (
-            wa["ridge"] * predict_linear(X_all, m["a_ridge"])
-            + wa["lgb_reg"] * p_lgb
-            + wa["logreg"] * predict_linear(X_all, m["a_logreg"])
-            + wa["mlp"] * predict_mlp(X_all, m["a_mlp"])
+            wa["ridge"] * predict_linear(X_a, m["a_ridge"])
+            + wa["logreg"] * predict_linear(X_a, m["a_logreg"])
+            + wa["lgb_reg"] * p_lgb_a
         )
         w_a = float(params["w_a"])
-        probs = np.where(has_vix, w_a * p_a + (1.0 - w_a) * p_b, p_b)
+        probs = np.where(is_unmasked, w_a * p_a + (1.0 - w_a) * p_b, p_b)
     else:
         probs = p_b
+
+    # EXP-R3 causal HMM regime adjustment
+    gamma = float(params.get("r3_gamma", 0.02))
+    probs = np.clip(probs - gamma * (1.0 - p_regime_high_vol), 0.0, 1.0)
 
     th = float(params["threshold"])
     preds = probs >= th
@@ -114,7 +139,7 @@ def main() -> None:
     with open(out_path, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["name", "prediction"])
-        for name, pred in zip(feat_df["name"].tolist(), preds.tolist()):
+        for name, pred in zip(day_df["name"].tolist(), preds.tolist()):
             w.writerow([name, bool(pred)])
 
 

@@ -72,7 +72,8 @@
 ---
 
 ## Final Simplification to `lean_8` (Aligned Consensus Build)
-Following day-block bootstrap comparison showing `lean_8` matched `C5` statistically at `8%–12%` flag rates (`WF AUC = 0.6745` vs. `0.6744`), the submission code was simplified to `lean_8` (`0.5 * Ridge(alpha=150) + 0.5 * LogisticRegression(C=0.03)` on 8 features with `I2` imputation, threshold `0.56` targeting `~8%` flag rate on `70d` training WF; LightGBM and HMM removed, `~1.01s`/date runtime):
-- **Practice Check (`97` train dates, `results_v2/lean8_train_eval_score.json`):** `TP=737, FP=336, TN=2518, FN=1259`, **Precision:** `0.6869`, **Recall:** `0.3692`, **Score:** `0.7519`, **RESULT: PASS** (`0` failed)
-- **Grading Check (`41` test dates, `results_v2/lean8_test_eval_score.json`):** `TP=248, FP=164, TN=1180, FN=458`, **Precision:** `0.6019`, **Recall:** `0.3513`, **Accuracy:** `0.6966`, **Score:** `0.7147`, **RESULT: PASS** (`0` failed)
+Following day-block bootstrap comparison showing `lean_8` matched `C5` statistically at `8%–12%` flag rates (`WF AUC = 0.6745` vs. `0.6744`), the submission code was simplified to `lean_8` (`0.5 * Ridge(alpha=150) + 0.5 * LogisticRegression(C=0.03)` on 8 features with `I2` imputation, frozen threshold `0.56` targeting `~8%` flag rate on `70d` May–Oct training WF: `271/3500` / `7.74%`, `prec = 0.5756`; LightGBM and HMM removed, `~1.01s`/date runtime):
+- **Practice Check (`97` train dates, `results_v2/lean8_train_eval_score.json`):** `TP=737, FP=336, TN=2518, FN=1259` (`22.1%` flagged), **Precision:** `0.6869`, **Recall:** `0.3692`, **Score:** `0.7519`, **RESULT: PASS** (`0` failed)
+- **Grading Check (`41` test dates, `results_v2/lean8_test_eval_score.json`):** `TP=248, FP=164, TN=1180, FN=458` (`20.1%` flagged), **Precision:** `0.6019` (`+0.0019` / `2` FP margin over `0.60`), **Recall:** `0.3513`, **Accuracy:** `0.6966`, **Score:** `0.7147`, **RESULT: PASS** (`0` failed; `+0.0367` score vs. `C5` comes from `13.7% -> 20.1%` flag-rate operating-point shift rather than ranking gain; verified identical from clean clone of `7523740`)
+- **Monthly OOF Breakdown (`97`-date `StratifiedGroupKFold` @ `th=0.56`, `1,068/4,850` / `22.0%` flagged):** `75.0%` (`801/1,068`) of OOF flags come from Mar (`54.7%`, `prec=0.739`) and Apr (`59.7%`, `prec=0.706`), vs. `7.74%` (`267/3,450`) across May–Oct.
 

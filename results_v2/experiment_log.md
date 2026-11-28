@@ -51,10 +51,11 @@
 - **Routing:** `0.70 * p_A + 0.30 * p_B` when raw `vix` is present; `p_B` when masked.
 - **Regime Adjustment (`EXP-R3`):** `probs = clip(probs - 0.02 * (1 - p_regime_high_vol), 0, 1)` using pure-NumPy causal 2-state HMM forward filter.
 - **Threshold:** `0.63`
-  - Chronological WF (70 OOF dates, May–Oct): `AUC=0.6744`, `AP=0.4949`, `prec=0.656`, `rec=0.069`, `score=0.459`
-  - Last-25 chronological dates: `prec=0.733`, `rec=0.053`
-  - 5-fold `StratifiedGroupKFold` (97 dates): `prec=0.742`, `rec=0.269`, `score=0.718`
-  - 1,000 Monte Carlo 25-date calm draws (`move_rate <= 0.36`): `pass_rate = 91.1%`, `mean_prec = 0.678`, `p10_prec = 0.605`, `mean_rec = 0.200`, `mean_score = 0.641`.
+  - Chronological WF (70 OOF dates, May–Oct, `base_rate=0.330`): `AUC=0.6744`, `AP=0.4947`, `prec=0.6557` (`@th=0.63`, `3.49%` flag rate), `rec=0.0693`, `score=0.4587`
+  - Matched-flag-rate WF (`2,000`-rep day-block bootstrap 95% CIs): `5%`: `prec=0.6400 [0.540, 0.735]`; `8%`: `prec=0.6000 [0.509, 0.681]`; `10%`: `prec=0.5771 [0.499, 0.647]`; `12%`: `prec=0.5810 [0.513, 0.642]`. (`lean_8` matched `C5` statistically at `8%–12%` flag rates, with `WF AUC = 0.6745` vs `0.6744`.)
+  - Last-25 chronological dates: `prec=0.7333`, `rec=0.0534`
+  - 5-fold `StratifiedGroupKFold` (`97` dates, `cv_all`): `prec=0.7424`, `rec=0.2685`, `score=0.7177`.
+  - *(Note: Earlier `MC_calm` figure was retired from `NOTES.md` because conditioning random 25-date draws on `move_rate <= 0.36` indirectly used the test base-rate range and mixed Mar–Apr dates with Aug calm dates.)*
 
 ---
 

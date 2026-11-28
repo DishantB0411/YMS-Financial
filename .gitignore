@@ -3,6 +3,4 @@ __pycache__/
 *.pyc
 eval_predictions/
 eval_score.json
-my_submission/eval_predictions/
-my_submission/eval_score.json
 .DS_Store

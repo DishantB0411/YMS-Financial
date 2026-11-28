@@ -69,3 +69,10 @@
   - `TP=178, FP=103, TN=1241, FN=528`
   - **Precision:** `0.6335`, **Recall:** `0.2521`, **Accuracy:** `0.6922`, **Score:** `0.6780`, **RESULT: PASS** (`results_v2/test_eval_score.json`)
 
+---
+
+## Final Simplification to `lean_8` (Aligned Consensus Build)
+Following day-block bootstrap comparison showing `lean_8` matched `C5` statistically at `8%–12%` flag rates (`WF AUC = 0.6745` vs. `0.6744`), the submission code was simplified to `lean_8` (`0.5 * Ridge(alpha=150) + 0.5 * LogisticRegression(C=0.03)` on 8 features with `I2` imputation, threshold `0.56` targeting `~8%` flag rate on `70d` training WF; LightGBM and HMM removed, `~1.01s`/date runtime):
+- **Practice Check (`97` train dates, `results_v2/lean8_train_eval_score.json`):** `TP=737, FP=336, TN=2518, FN=1259`, **Precision:** `0.6869`, **Recall:** `0.3692`, **Score:** `0.7519`, **RESULT: PASS** (`0` failed)
+- **Grading Check (`41` test dates, `results_v2/lean8_test_eval_score.json`):** `TP=248, FP=164, TN=1180, FN=458`, **Precision:** `0.6019`, **Recall:** `0.3513`, **Accuracy:** `0.6966`, **Score:** `0.7147`, **RESULT: PASS** (`0` failed)
+
